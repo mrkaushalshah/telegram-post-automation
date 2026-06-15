@@ -18,11 +18,14 @@ export class SynthesizerAgent {
   }
 
   /**
-   * Helper to make the API call to Nvidia NIM chat completion
+   * Helper to make the API call to LLM (either OpenAI or Nvidia NIM)
    */
   private async callLLM(systemPrompt: string, userPrompt: string, history: Array<{ role: 'user' | 'assistant', text: string }> = []): Promise<string> {
-    if (!this.apiKey) {
-      throw new Error('NVIDIA_NIM_API_KEY is not configured in environment variables.');
+    const hasOpenAI = CONFIG.AI_API_KEY && CONFIG.AI_API_KEY !== '';
+    const hasNvidia = CONFIG.NVIDIA_NIM_API_KEY && CONFIG.NVIDIA_NIM_API_KEY !== 'your_nvidia_api_key_here';
+
+    if (!hasOpenAI && !hasNvidia) {
+      throw new Error('Neither AI_API_KEY nor NVIDIA_NIM_API_KEY is configured in environment variables.');
     }
 
     const messages = [
@@ -31,28 +34,50 @@ export class SynthesizerAgent {
       { role: 'user', content: userPrompt }
     ];
 
-    console.log(`[Synthesizer Agent] Calling Nvidia NIM LLM (${this.model})...`);
-    
-    const response = await axios.post(
-      `${this.baseUrl}/chat/completions`,
-      {
-        model: this.model,
+    let url = '';
+    let headers = {};
+    let body = {};
+
+    if (hasOpenAI) {
+      // Use OpenAI API
+      url = 'https://api.openai.com/v1/chat/completions';
+      headers = {
+        'Authorization': `Bearer ${CONFIG.AI_API_KEY}`,
+        'Content-Type': 'application/json'
+      };
+      
+      // If model configuration is still set to the Nvidia model default, use gpt-4o-mini
+      const model = CONFIG.LLM_MODEL.startsWith('meta/') ? 'gpt-4o-mini' : CONFIG.LLM_MODEL;
+      console.log(`[Synthesizer Agent] Calling OpenAI API (${model})...`);
+      body = {
+        model: model,
         messages: messages,
         temperature: 0.7,
         max_tokens: 1500,
         top_p: 0.9,
-      },
-      {
-        headers: {
-          'Authorization': `Bearer ${this.apiKey}`,
-          'Content-Type': 'application/json'
-        }
-      }
-    );
+      };
+    } else {
+      // Use Nvidia NIM API
+      url = `${CONFIG.NVIDIA_LLM_URL}/chat/completions`;
+      headers = {
+        'Authorization': `Bearer ${CONFIG.NVIDIA_NIM_API_KEY}`,
+        'Content-Type': 'application/json'
+      };
+      console.log(`[Synthesizer Agent] Calling Nvidia NIM LLM (${CONFIG.LLM_MODEL})...`);
+      body = {
+        model: CONFIG.LLM_MODEL,
+        messages: messages,
+        temperature: 0.7,
+        max_tokens: 1500,
+        top_p: 0.9,
+      };
+    }
+
+    const response = await axios.post(url, body, { headers });
 
     const content = response.data?.choices?.[0]?.message?.content;
     if (!content) {
-      throw new Error('Invalid or empty response from Nvidia NIM LLM.');
+      throw new Error('Invalid or empty response from LLM API.');
     }
 
     return content;

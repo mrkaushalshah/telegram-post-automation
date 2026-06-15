@@ -12,6 +12,7 @@ export const CONFIG = {
   LINKEDIN_PERSON_URN: process.env.LINKEDIN_PERSON_URN || '',
   MONGO_URI: process.env.MONGO_URI || 'mongodb://localhost:27017/post_automation',
   TELEGRAM_CHAT_ID: process.env.TELEGRAM_CHAT_ID || '',
+  AI_API_KEY: process.env.AI_API_KEY || '',
   
   // Customizable defaults
   LLM_MODEL: process.env.LLM_MODEL || 'meta/llama-3.1-70b-instruct',
@@ -31,9 +32,14 @@ export function validateConfig() {
   if (!CONFIG.TELEGRAM_BOT_TOKEN || CONFIG.TELEGRAM_BOT_TOKEN === 'your_bot_token_here') {
     missing.push('TELEGRAM_BOT_TOKEN');
   }
-  if (!CONFIG.NVIDIA_NIM_API_KEY || CONFIG.NVIDIA_NIM_API_KEY === 'your_nvidia_api_key_here') {
-    missing.push('NVIDIA_NIM_API_KEY');
+  
+  // Need at least one LLM API key
+  const hasNvidia = CONFIG.NVIDIA_NIM_API_KEY && CONFIG.NVIDIA_NIM_API_KEY !== 'your_nvidia_api_key_here';
+  const hasOpenAI = CONFIG.AI_API_KEY && CONFIG.AI_API_KEY !== '';
+  if (!hasNvidia && !hasOpenAI) {
+    missing.push('NVIDIA_NIM_API_KEY or AI_API_KEY');
   }
+
   if (!CONFIG.LINKEDIN_ACCESS_TOKEN || CONFIG.LINKEDIN_ACCESS_TOKEN === 'your_linkedin_token_here') {
     missing.push('LINKEDIN_ACCESS_TOKEN');
   }
