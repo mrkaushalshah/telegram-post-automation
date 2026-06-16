@@ -15,6 +15,8 @@ export interface Session {
   sourceName?: string;
   sourceUrl?: string;
   sourcePubDate?: string;
+  hookType?: string | undefined;
+  ctaType?: string | undefined;
 }
 
 let client: MongoClient | null = null;
@@ -82,7 +84,9 @@ export async function createSession(
   imageBase64: string,
   sourceName?: string,
   sourceUrl?: string,
-  sourcePubDate?: string
+  sourcePubDate?: string,
+  hookType?: string,
+  ctaType?: string
 ): Promise<Session> {
   const newSession: Session = {
     id: generateId(),
@@ -98,6 +102,8 @@ export async function createSession(
   if (sourceName) newSession.sourceName = sourceName;
   if (sourceUrl) newSession.sourceUrl = sourceUrl;
   if (sourcePubDate) newSession.sourcePubDate = sourcePubDate;
+  if (hookType) newSession.hookType = hookType;
+  if (ctaType) newSession.ctaType = ctaType;
 
   // Close any existing pending sessions for this chat first
   await closeSession(chatId);

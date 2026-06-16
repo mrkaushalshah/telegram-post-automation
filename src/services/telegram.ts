@@ -47,7 +47,25 @@ export class TelegramBotService {
       return;
     }
 
-    this.bot = new Telegraf(CONFIG.TELEGRAM_BOT_TOKEN);
+    const options: any = {
+      telegram: {}
+    };
+
+    if (CONFIG.TELEGRAM_API_ROOT) {
+      options.telegram.apiRoot = CONFIG.TELEGRAM_API_ROOT;
+    }
+
+    if (CONFIG.TELEGRAM_PROXY) {
+      console.log(`[Telegram Bot] Configuring proxy agent: ${CONFIG.TELEGRAM_PROXY}`);
+      try {
+        const { HttpsProxyAgent } = await import('https-proxy-agent');
+        options.telegram.agent = new HttpsProxyAgent(CONFIG.TELEGRAM_PROXY);
+      } catch (err: any) {
+        console.error('[Telegram Bot] Failed to load https-proxy-agent library:', err.message);
+      }
+    }
+
+    this.bot = new Telegraf(CONFIG.TELEGRAM_BOT_TOKEN, options);
 
     // Register handlers
     this.setupCommands();
@@ -253,6 +271,13 @@ export class TelegramBotService {
         // Generate new image
         const newImageBase64 = await this.artDirector.generateImage(session.currentImagePrompt);
         
+        // Save image locally
+        if (newImageBase64) {
+          const filename = `regen_${session.id}_${Date.now()}.png`;
+          const localPath = this.artDirector.saveImageToFile(newImageBase64, filename);
+          console.log(`[Telegram Bot] Saved regenerated image locally to: ${localPath}`);
+        }
+        
         // Save image to DB
         await updateSession(sessionId, { currentImageBase64: newImageBase64 });
         
@@ -329,6 +354,12 @@ export class TelegramBotService {
           await ctx.reply('🎨 Regenerating the image based on the refined prompt...');
           try {
             imageBase64 = await this.artDirector.generateImage(result.imagePrompt);
+            // Save image locally
+            if (imageBase64) {
+              const filename = `refine_${active.id}_${Date.now()}.png`;
+              const localPath = this.artDirector.saveImageToFile(imageBase64, filename);
+              console.log(`[Telegram Bot] Saved refined image locally to: ${localPath}`);
+            }
           } catch (imgErr) {
             console.error('[Telegram Bot] Image regeneration during refinement failed:', imgErr);
             await ctx.reply('⚠️ Image generation failed. Keeping the previous image.');
@@ -340,7 +371,9 @@ export class TelegramBotService {
           currentText: result.postText,
           currentImagePrompt: result.imagePrompt,
           currentImageBase64: imageBase64,
-          history: updatedHistory
+          history: updatedHistory,
+          hookType: result.hookType || active.hookType,
+          ctaType: result.ctaType || active.ctaType
         });
 
         // 4. Send updated draft to user
@@ -424,6 +457,21 @@ Summary: ${article.contentSnippet || 'N/A'}`;
     }
     const draft = await this.synthesizer.generateDraft(contentContext);
 
+    // Call Art Director to generate prompt using the new template
+    const firstLine = draft.postText.split('\n')[0] || '';
+    const storySummary = article.contentSnippet || article.title;
+    
+    if (CONFIG.ENABLE_IMAGE_GENERATION) {
+      if (this.bot) {
+        await this.bot.telegram.sendMessage(chatId, '🎨 Designing custom image prompt...');
+      }
+      try {
+        draft.imagePrompt = await this.artDirector.generatePrompt(storySummary, firstLine);
+      } catch (err) {
+        console.error('[Telegram Bot] Failed to generate custom image prompt:', err);
+      }
+    }
+
     let imageBase64 = '';
     if (CONFIG.ENABLE_IMAGE_GENERATION) {
       if (this.bot) {
@@ -431,6 +479,12 @@ Summary: ${article.contentSnippet || 'N/A'}`;
       }
       try {
         imageBase64 = await this.artDirector.generateImage(draft.imagePrompt);
+        // Save image locally
+        if (imageBase64) {
+          const filename = `draft_${Date.now()}.png`;
+          const localPath = this.artDirector.saveImageToFile(imageBase64, filename);
+          console.log(`[Telegram Bot] Saved draft image locally to: ${localPath}`);
+        }
       } catch (imgErr) {
         console.error('[Telegram Bot] Image generation failed:', imgErr);
       }
@@ -443,7 +497,9 @@ Summary: ${article.contentSnippet || 'N/A'}`;
       imageBase64,
       article.source,
       article.link,
-      article.pubDate
+      article.pubDate,
+      draft.hookType,
+      draft.ctaType
     );
 
     await this.sendDraftToUser(chatId, session);
@@ -460,6 +516,19 @@ Summary: ${article.contentSnippet || 'N/A'}`;
     }
     const draft = await this.synthesizer.generateDraft(customContext);
 
+    // Call Art Director to generate prompt using the new template
+    const firstLine = draft.postText.split('\n')[0] || '';
+    if (CONFIG.ENABLE_IMAGE_GENERATION) {
+      if (this.bot) {
+        await this.bot.telegram.sendMessage(chatId, '🎨 Designing custom image prompt...');
+      }
+      try {
+        draft.imagePrompt = await this.artDirector.generatePrompt(customTopic, firstLine);
+      } catch (err) {
+        console.error('[Telegram Bot] Failed to generate custom image prompt:', err);
+      }
+    }
+
     let imageBase64 = '';
     if (CONFIG.ENABLE_IMAGE_GENERATION) {
       if (this.bot) {
@@ -467,6 +536,12 @@ Summary: ${article.contentSnippet || 'N/A'}`;
       }
       try {
         imageBase64 = await this.artDirector.generateImage(draft.imagePrompt);
+        // Save image locally
+        if (imageBase64) {
+          const filename = `custom_${Date.now()}.png`;
+          const localPath = this.artDirector.saveImageToFile(imageBase64, filename);
+          console.log(`[Telegram Bot] Saved custom topic image locally to: ${localPath}`);
+        }
       } catch (imgErr) {
         console.error('[Telegram Bot] Image generation failed:', imgErr);
       }
@@ -479,7 +554,9 @@ Summary: ${article.contentSnippet || 'N/A'}`;
       imageBase64,
       'User Custom Topic',
       customTopic,
-      new Date().toUTCString()
+      new Date().toUTCString(),
+      draft.hookType,
+      draft.ctaType
     );
 
     await this.sendDraftToUser(chatId, session);
@@ -493,11 +570,6 @@ Summary: ${article.contentSnippet || 'N/A'}`;
 
     try {
       const showImage = CONFIG.ENABLE_IMAGE_GENERATION && session.currentImageBase64 && session.currentImageBase64.trim() !== '';
-
-      if (showImage) {
-        const imageBuffer = Buffer.from(session.currentImageBase64, 'base64');
-        await this.bot.telegram.sendPhoto(chatId, { source: imageBuffer });
-      }
 
       // Build message text with metadata header
       let captionText = `📝 <b>DRAFT LINKEDIN POST:</b>\n\n${escapeHtml(session.currentText)}`;
@@ -539,11 +611,41 @@ Summary: ${article.contentSnippet || 'N/A'}`;
         ]
       ]);
 
+      // Send the text draft first so the user is never blocked by a slow or blocked image upload
       await this.bot.telegram.sendMessage(chatId, captionText, {
         parse_mode: 'HTML',
         ...keyboard,
         link_preview_options: { is_disabled: true }
       });
+
+      // Send the image preview asynchronously with a timeout to handle ISP/network blockages gracefully
+      if (showImage) {
+        const imageBuffer = Buffer.from(session.currentImageBase64, 'base64');
+        
+        const sendPhotoWithTimeout = async () => {
+          const timeoutPromise = new Promise((_, reject) =>
+            setTimeout(() => reject(new Error('Telegram image upload timed out (5s limit)')), 5000)
+          );
+          
+          return Promise.race([
+            this.bot!.telegram.sendPhoto(chatId, { source: imageBuffer }),
+            timeoutPromise
+          ]);
+        };
+
+        try {
+          console.log('[Telegram Bot] Attempting to send photo preview...');
+          await sendPhotoWithTimeout();
+          console.log('[Telegram Bot] Photo preview sent successfully.');
+        } catch (photoErr) {
+          console.warn('[Telegram Bot] Could not send image preview to Telegram:', (photoErr as Error).message);
+          await this.bot.telegram.sendMessage(
+            chatId,
+            `⚠️ <i>Visual preview could not be loaded (stalled upload). The generated image is saved in the database and also saved locally in the <code>temp/</code> folder. It will publish correctly to LinkedIn upon approval.</i>`,
+            { parse_mode: 'HTML' }
+          );
+        }
+      }
     } catch (error) {
       console.error('[Telegram Bot] Failed to send draft to user:', error);
       await this.bot.telegram.sendMessage(

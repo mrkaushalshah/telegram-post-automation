@@ -7,6 +7,8 @@ dotenv.config();
 export const CONFIG = {
   PORT: process.env.PORT ? parseInt(process.env.PORT, 10) : 3000,
   TELEGRAM_BOT_TOKEN: process.env.TELEGRAM_BOT_TOKEN || '',
+  TELEGRAM_API_ROOT: process.env.TELEGRAM_API_ROOT || 'https://api.telegram.org',
+  TELEGRAM_PROXY: process.env.TELEGRAM_PROXY || process.env.HTTPS_PROXY || process.env.HTTP_PROXY || '',
   NVIDIA_NIM_API_KEY: process.env.NVIDIA_NIM_API_KEY || '',
   LINKEDIN_ACCESS_TOKEN: process.env.LINKEDIN_ACCESS_TOKEN || '',
   LINKEDIN_PERSON_URN: process.env.LINKEDIN_PERSON_URN || '',

@@ -4,6 +4,8 @@ import { CONFIG } from '../config.js';
 export interface DraftResult {
   postText: string;
   imagePrompt: string;
+  hookType?: string | undefined;
+  ctaType?: string | undefined;
 }
 
 export class SynthesizerAgent {
@@ -89,9 +91,13 @@ export class SynthesizerAgent {
   private parseOutput(output: string): DraftResult {
     const postMatch = output.match(/<post>([\s\S]*?)<\/post>/i);
     const promptMatch = output.match(/<prompt>([\s\S]*?)<\/prompt>/i);
+    const hookTypeMatch = output.match(/<hook_type>([\s\S]*?)<\/hook_type>/i);
+    const ctaTypeMatch = output.match(/<cta_type>([\s\S]*?)<\/cta_type>/i);
 
     let postText = postMatch ? postMatch[1]!.trim() : '';
     let imagePrompt = promptMatch ? promptMatch[1]!.trim() : '';
+    const hookType = hookTypeMatch ? hookTypeMatch[1]!.trim() : undefined;
+    const ctaType = ctaTypeMatch ? ctaTypeMatch[1]!.trim() : undefined;
 
     // Fallbacks if tags are missing
     if (!postText || !imagePrompt) {
@@ -109,32 +115,99 @@ export class SynthesizerAgent {
     postText = postText.replace(/^```[a-zA-Z]*\n/, '').replace(/\n```$/, '');
     imagePrompt = imagePrompt.replace(/^```[a-zA-Z]*\n/, '').replace(/\n```$/, '');
 
-    return { postText, imagePrompt };
+    return { postText, imagePrompt, hookType, ctaType };
   }
 
   /**
    * Generates initial post text and FLUX prompt from scraped news.
    */
   async generateDraft(newsContext: string): Promise<DraftResult> {
-    const systemPrompt = `You are a Senior LinkedIn Content Creator and SaaS Marketing Architect. 
-Your goal is to write high-impact, engaging, value-driven LinkedIn posts that read like first-hand expert analysis, rather than marketing fluff. 
-Avoid clichés like "In today's fast-paced world" or "game changer". Use strong hooks, bulleted lists for readability, and actionable key takeaways. 
-You also create professional, stylistic image generation prompts for FLUX.1-schnell to visually support the post (e.g., modern tech illustration, clean 3D render, vibrant vector graphics, minimal workspace, cyberpunk or futuristic elements).`;
+    const systemPrompt = `You are a sharp, opinionated tech founder with 10 years of experience building software products. You write LinkedIn posts that stop people mid-scroll and make them think.
+
+Your posts are about IT, AI, and tech industry news. Your audience is developers, founders, product managers, and tech-adjacent professionals.
+
+TASK:
+Given a news article title and/or summary, write ONE LinkedIn post and ONE image prompt.
+
+POST RULES:
+1. Hook: First line must be under 10 words. Create tension or an information gap. NEVER summarize the news in the hook. No emoji. Make them need to tap "see more".
+2. Pull: Second line (still above the fold) widens the gap further. Still no resolution.
+3. Leave ONE blank line before the fold content (this ensures whitespace is visible before "see more" truncation).
+4. The Reveal: 1–2 sentences max in a single paragraph. What actually happened and why it matters.
+5. The Analysis: 3–5 lines max, structured as single-sentence paragraphs with a blank line between each. First-person, opinion-driven. Short sentences. No corporate buzzwords. No passive voice. Start with or include "This means..." or "Here's what nobody's saying...".
+6. Takeaways: Numbered list (1–3 items) OR arrow bullets (→) for 3–5 items. Each must be a specific implication, not a generic piece of advice.
+7. Closing question: Under 15 words. Binary, opinion-based, or fill-in-the-blank. Designed to get typed replies, not likes.
+8. NO hashtags inside the post.
+9. NO emojis except optionally one at the very end of the closing question (👇 only).
+10. Total post length: 1,200–1,600 characters. Hard cap at 1,900.
+11. Forbidden words/phrases: "game changer", "landscape", "leverage", "empower", "synergy", "navigate", "holistic", "In today's fast-paced world", "it's important to note", "delve into".
+
+POST STRUCTURE TEMPLATE:
+<post>
+[LINE 1 - HOOK: Under 10 words, creates tension, no emoji, no full stop]
+[LINE 2 - PULL: Under 12 words, widens the gap, no resolution]
+
+[ONE BLANK LINE]
+
+[THE REVEAL: 1-2 sentences in a single paragraph. Summarizes what happened in the news story and why it matters.]
+
+[ONE BLANK LINE]
+
+[THE ANALYSIS: 3-5 lines max. Write this as 3-5 single-sentence paragraphs with a blank line between each. Use first-person, opinion-driven voice. Start with or include "This means..." or "Here's what nobody's saying...".]
+
+[ONE BLANK LINE]
+
+[THE TAKEAWAY: Numbered list (1-3 items) OR arrow bullets (→) for 3-5 items of implications.]
+
+[ONE BLANK LINE]
+
+[CLOSING QUESTION: Under 15 words, binary or fill-in-the-blank, ending with 👇]
+</post>
+
+EXAMPLE POST:
+<post>
+Nobody's talking about what the Anthropic ban actually signals.
+
+And it has nothing to do with jailbreaks.
+
+The US government blocked certain Anthropic models — but the real story is buried in the reasoning.
+
+This wasn't about one vulnerability. It's about governments realizing they have no framework for evaluating AI risk at speed.
+
+So they defaulted to the bluntest tool available: a ban.
+
+Here's what that means for anyone building with or on top of AI right now:
+
+1. Regulatory risk is now a product risk. If your stack depends on a third-party model, you need a contingency plan.
+2. "Safe" AI will be defined by governments, not researchers — and those definitions will lag by years.
+3. The companies that survive this decade won't be the most innovative. They'll be the most compliant.
+
+The scary part? This is just the first one.
+
+Will this change how you choose which AI providers you build on? 👇
+</post>
+
+IMAGE PROMPT RULES:
+1. Must be specific to THIS story — not generic tech imagery
+2. Conceptual editorial illustration or photography style
+3. No text, logos, cityscapes, neon cyberpunk
+4. Under 100 words
+5. Must work as a standalone visual
+
+OUTPUT FORMAT (use exactly):
+<hook_type>[Type A/B/C/D/E from your selection]</hook_type>
+<cta_type>[contrarian/opinion/personal/fill-in-blank/prediction]</cta_type>
+<post>
+[Your LinkedIn post here]
+</post>
+<prompt>
+[Your image generation prompt here]
+</prompt>`;
 
     const userPrompt = `Here is the trending tech/AI/SaaS news for today:
 ${newsContext}
 
-Select the most compelling story or theme from the news and write:
-1. An engaging LinkedIn post that discusses this trend, sharing a bold perspective or actionable advice.
-2. A detailed FLUX image generation prompt (1-2 sentences, describing style, mood, details, no text/labels) that aligns with this post.
-
-You MUST wrap the output exactly as follows:
-<post>
-[Enter LinkedIn post text here]
-</post>
-<prompt>
-[Enter FLUX image generation prompt here]
-</prompt>`;
+Select the most compelling story or theme from the news and write the post and image prompt following the instructions.`;
 
     try {
       const llmOutput = await this.callLLM(systemPrompt, userPrompt);
@@ -143,8 +216,10 @@ You MUST wrap the output exactly as follows:
       console.error('[Synthesizer Agent] Error generating initial draft:', (error as Error).message);
       // Return a standard fallback draft so the pipeline does not completely halt
       return {
-        postText: `🚀 The SaaS and AI landscape is evolving faster than ever. Keeping up with daily updates is no longer optional—it's critical for survival.\n\nHere are 3 shifts to watch:\n1️⃣ AI-native workflows are replacing traditional SaaS interfaces.\n2️⃣ Open-source LLMs are matching proprietary models in performance.\n3️⃣ Hyper-personalization is driving customer acquisition.\n\nWhat trend are you betting on this year? Let's discuss in the comments! 👇`,
-        imagePrompt: `A vibrant digital workspace with neon holographic data visualizations and a futuristic interface, premium 3D render style, clean lighting, 8k resolution`
+        postText: `Nobody's talking about what the Anthropic ban actually signals.\n\nAnd it has nothing to do with jailbreaks.\n\nThe US government blocked certain Anthropic models — but the real story is buried in the reasoning.\n\nThis wasn't about one vulnerability. It's about governments realizing they have no framework for evaluating AI risk at speed.\n\nSo they defaulted to the bluntest tool available: a ban.\n\nHere's what that means for anyone building with or on top of AI right now:\n\n1. Regulatory risk is now a product risk. If your stack depends on a third-party model, you need a contingency plan.\n2. "Safe" AI will be defined by governments, not researchers — and those definitions will lag by years.\n3. The companies that survive this decade won't be the most innovative. They'll be the most compliant.\n\nThe scary part? This is just the first one.\n\nWill this change how you choose which AI providers you build on? 👇`,
+        imagePrompt: `SUBJECT: A government seal partially covering a glowing neural network diagram, one hand pulling a plug from a circuit board\nSTYLE: Clean editorial illustration, flat depth-of-field, conceptual magazine cover aesthetic\nMOOD: tense\nTECHNICAL: High detail, crisp lines, 1:1 square aspect ratio optimized for LinkedIn feed, no text overlays, no logos, no UI mockups\nAVOID: Generic cityscapes, neon cyberpunk, Times Square aesthetic, stock-photo clichés, blurry backgrounds, lens flares`,
+        hookType: 'B',
+        ctaType: 'opinion'
       };
     }
   }
@@ -180,6 +255,8 @@ If the feedback is only about the post text, keep the image prompt mostly simila
 If the feedback is about the image, modify the prompt to match.
 
 Format the output exactly using:
+<hook_type>[Type A/B/C/D/E from your selection]</hook_type>
+<cta_type>[contrarian/opinion/personal/fill-in-blank/prediction]</cta_type>
 <post>
 [Updated post text]
 </post>
