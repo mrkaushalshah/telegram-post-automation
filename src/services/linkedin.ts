@@ -12,15 +12,21 @@ export class LinkedInService {
 
   /**
    * Main orchestrator function: uploads an image and creates a LinkedIn post.
+   * If no image is provided, publishes a text-only post instead.
    * @param text The body text of the LinkedIn post.
    * @param imageBase64 The base64-encoded image data.
    */
-  async publishPost(text: string, imageBase64: string): Promise<string> {
+  async publishPost(text: string, imageBase64?: string): Promise<string> {
     if (!this.accessToken || !this.personUrn) {
       throw new Error('LINKEDIN_ACCESS_TOKEN and LINKEDIN_PERSON_URN are required to publish posts.');
     }
 
-    console.log('[LinkedIn Service] Initializing LinkedIn post publishing...');
+    if (!imageBase64 || imageBase64.trim() === '') {
+      console.log('[LinkedIn Service] No image provided. Publishing a text-only post...');
+      return this.createTextOnlyPost(text);
+    }
+
+    console.log('[LinkedIn Service] Initializing LinkedIn post publishing with image...');
 
     // 1. Convert base64 to buffer
     const imageBuffer = Buffer.from(imageBase64, 'base64');
@@ -157,6 +163,50 @@ export class LinkedInService {
       const postUrl = shareId ? `https://www.linkedin.com/feed/update/urn:li:share:${shareId}` : 'https://www.linkedin.com';
 
       console.log(`[LinkedIn Service] Created post. URN ID: ${postId}`);
+      return postUrl;
+    } catch (error: any) {
+      console.error('[LinkedIn Service] ugcPost creation failed:', error.response?.data || error.message);
+      throw new Error(`LinkedIn UGC Post Creation Failed: ${error.response?.data?.message || error.message}`);
+    }
+  }
+
+  /**
+   * Helper: Publish a text-only UGC post.
+   */
+  private async createTextOnlyPost(text: string): Promise<string> {
+    console.log('[LinkedIn Service] Creating text-only UGC post on LinkedIn...');
+    
+    const url = 'https://api.linkedin.com/v2/ugcPosts';
+    const body = {
+      author: this.personUrn,
+      lifecycleState: 'PUBLISHED',
+      specificContent: {
+        'com.linkedin.ugc.ShareContent': {
+          shareCommentary: {
+            text: text
+          },
+          shareMediaCategory: 'NONE'
+        }
+      },
+      visibility: {
+        'com.linkedin.ugc.MemberNetworkVisibility': 'PUBLIC'
+      }
+    };
+
+    try {
+      const response = await axios.post(url, body, {
+        headers: {
+          'Authorization': `Bearer ${this.accessToken}`,
+          'X-Restli-Protocol-Version': '2.0.0',
+          'Content-Type': 'application/json'
+        }
+      });
+
+      const postId = response.data?.id;
+      const shareId = postId ? postId.replace('urn:li:ugcPost:', '') : '';
+      const postUrl = shareId ? `https://www.linkedin.com/feed/update/urn:li:share:${shareId}` : 'https://www.linkedin.com';
+
+      console.log(`[LinkedIn Service] Created text-only post. URN ID: ${postId}`);
       return postUrl;
     } catch (error: any) {
       console.error('[LinkedIn Service] ugcPost creation failed:', error.response?.data || error.message);

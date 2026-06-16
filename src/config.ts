@@ -13,6 +13,7 @@ export const CONFIG = {
   MONGO_URI: process.env.MONGO_URI || 'mongodb://localhost:27017/post_automation',
   TELEGRAM_CHAT_ID: process.env.TELEGRAM_CHAT_ID || '',
   AI_API_KEY: process.env.AI_API_KEY || '',
+  ENABLE_IMAGE_GENERATION: process.env.ENABLE_IMAGE_GENERATION !== 'false',
   
   // Customizable defaults
   LLM_MODEL: process.env.LLM_MODEL || 'meta/llama-3.1-70b-instruct',

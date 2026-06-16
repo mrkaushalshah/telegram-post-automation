@@ -12,6 +12,9 @@ export interface Session {
   history: Array<{ role: 'user' | 'assistant'; text: string }>;
   status: 'pending' | 'approved' | 'posted';
   createdAt: Date;
+  sourceName?: string;
+  sourceUrl?: string;
+  sourcePubDate?: string;
 }
 
 let client: MongoClient | null = null;
@@ -76,7 +79,10 @@ export async function createSession(
   chatId: string,
   text: string,
   imagePrompt: string,
-  imageBase64: string
+  imageBase64: string,
+  sourceName?: string,
+  sourceUrl?: string,
+  sourcePubDate?: string
 ): Promise<Session> {
   const newSession: Session = {
     id: generateId(),
@@ -88,6 +94,10 @@ export async function createSession(
     status: 'pending',
     createdAt: new Date(),
   };
+
+  if (sourceName) newSession.sourceName = sourceName;
+  if (sourceUrl) newSession.sourceUrl = sourceUrl;
+  if (sourcePubDate) newSession.sourcePubDate = sourcePubDate;
 
   // Close any existing pending sessions for this chat first
   await closeSession(chatId);

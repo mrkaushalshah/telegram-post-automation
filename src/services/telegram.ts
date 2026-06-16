@@ -2,6 +2,7 @@ import { Telegraf, Markup } from 'telegraf';
 import cron from 'node-cron';
 import { CONFIG } from '../config.js';
 import { ScoutAgent } from '../agents/scout.js';
+import type { Article } from '../agents/scout.js';
 import { SynthesizerAgent } from '../agents/synthesizer.js';
 import { ArtDirectorAgent } from '../agents/artDirector.js';
 import { LinkedInService } from './linkedin.js';
@@ -28,6 +29,7 @@ export class TelegramBotService {
   private artDirector: ArtDirectorAgent;
   private linkedin: LinkedInService;
   private defaultChatId: string | null = null;
+  private articleCache: Map<string, Article[]> = new Map();
 
   constructor() {
     this.scout = new ScoutAgent();
@@ -121,12 +123,26 @@ export class TelegramBotService {
 
     this.bot.command('generate', async (ctx) => {
       const chatId = ctx.chat.id.toString();
-      ctx.reply('🔍 Scouting the web for trending tech/AI/SaaS news... Please wait.');
-      try {
-        await this.generateNewDraft(chatId);
-      } catch (error) {
-        console.error('[Telegram Bot] Generate command failed:', error);
-        ctx.reply(`❌ Failed to generate draft: ${(error as Error).message}`);
+      const text = ctx.message.text.trim();
+      const match = text.match(/^\/generate\s+(.+)$/i);
+      const customTopic = match ? match[1]?.trim() : '';
+
+      if (customTopic) {
+        ctx.reply(`🤖 Generating draft post for custom topic: "${customTopic}"...`);
+        try {
+          await this.generateCustomDraft(chatId, customTopic);
+        } catch (error) {
+          console.error('[Telegram Bot] Custom topic generation failed:', error);
+          ctx.reply(`❌ Failed to generate draft: ${(error as Error).message}`);
+        }
+      } else {
+        ctx.reply('🔍 Scouting the web for trending tech/AI/SaaS news... Please wait.');
+        try {
+          await this.scoutAndPresentTopics(chatId);
+        } catch (error) {
+          console.error('[Telegram Bot] Scout and present failed:', error);
+          ctx.reply(`❌ Failed to retrieve trending topics: ${(error as Error).message}`);
+        }
       }
     });
 
@@ -153,11 +169,32 @@ export class TelegramBotService {
     });
   }
 
-  /**
-   * Setup callback query actions (Approve, Regen Image, Cancel)
-   */
   private setupActions(): void {
     if (!this.bot) return;
+
+    // Select Article Action
+    this.bot.action(/^select_article:(.+)$/, async (ctx) => {
+      const index = parseInt(ctx.match[1] || '', 10);
+      const chatId = ctx.chat?.id.toString();
+      if (!chatId) return;
+
+      const articles = this.articleCache.get(chatId);
+      if (!articles || !articles[index]) {
+        await ctx.answerCbQuery('Cache expired.');
+        return ctx.reply('⚠️ News cache expired or invalid. Please type /generate to fetch the latest topics again.');
+      }
+
+      const selected = articles[index]!;
+      await ctx.answerCbQuery(`Selected option ${index + 1}`);
+      await ctx.reply(`🤖 Selected Topic:\n<b>${escapeHtml(selected.title)}</b>\n(Source: ${escapeHtml(selected.source)})\n\nGenerating draft post...`);
+
+      try {
+        await this.generateDraftFromArticle(chatId, selected);
+      } catch (error) {
+        console.error('[Telegram Bot] Article generation failed:', error);
+        await ctx.reply(`❌ Failed to generate post: ${(error as Error).message}`);
+      }
+    });
 
     // Approve & Post Action
     this.bot.action(/^approve:(.+)$/, async (ctx) => {
@@ -198,6 +235,11 @@ export class TelegramBotService {
     this.bot.action(/^regen_image:(.+)$/, async (ctx) => {
       const sessionId = ctx.match[1];
       if (!sessionId) return ctx.reply('Invalid session.');
+
+      if (!CONFIG.ENABLE_IMAGE_GENERATION) {
+        await ctx.answerCbQuery('Image generation is disabled.');
+        return ctx.reply('⚠️ Image generation is currently disabled in your configuration.');
+      }
 
       await ctx.answerCbQuery('Regenerating image...');
       await ctx.reply('🎨 Contacting FLUX.1-schnell to generate a new image... (usually takes ~5s)');
@@ -279,11 +321,11 @@ export class TelegramBotService {
         ];
 
         // 2. Determine if image needs to be regenerated
-        // If image prompt changed, generate a new image
+        // If image prompt changed and image gen is enabled, generate a new image
         let imageBase64 = active.currentImageBase64;
         const promptChanged = result.imagePrompt.toLowerCase().trim() !== active.currentImagePrompt.toLowerCase().trim();
 
-        if (promptChanged || critique.toLowerCase().includes('image') || critique.toLowerCase().includes('picture') || critique.toLowerCase().includes('visual')) {
+        if (CONFIG.ENABLE_IMAGE_GENERATION && (promptChanged || critique.toLowerCase().includes('image') || critique.toLowerCase().includes('picture') || critique.toLowerCase().includes('visual'))) {
           await ctx.reply('🎨 Regenerating the image based on the refined prompt...');
           try {
             imageBase64 = await this.artDirector.generateImage(result.imagePrompt);
@@ -315,55 +357,183 @@ export class TelegramBotService {
 
   /**
    * Business Logic: Orchestrate news scouting -> synthesis -> image generation -> send draft
+   * Used as the automated daily Cron fallback. Picks the first trending article automatically.
    */
   private async generateNewDraft(chatId: string): Promise<void> {
-    // 1. Scout RSS feeds
     const articles = await this.scout.scoutTrendingNews();
-    const formattedNews = this.scout.formatArticlesForLLM(articles);
+    if (articles.length === 0) {
+      throw new Error('No articles found in feeds.');
+    }
+    const topArticle = articles[0]!;
+    await this.generateDraftFromArticle(chatId, topArticle);
+  }
 
-    // 2. Synthesize draft post + image prompt
+  /**
+   * Scout latest tech feeds and present a list of topics with numbered buttons to choose from.
+   */
+  private async scoutAndPresentTopics(chatId: string): Promise<void> {
+    if (!this.bot) return;
+
+    const articles = await this.scout.scoutTrendingNews();
+    if (articles.length === 0) {
+      throw new Error('No articles found in RSS feeds.');
+    }
+
+    // Cache the top 6 articles for this user session
+    const topArticles = articles.slice(0, 6);
+    this.articleCache.set(chatId, topArticles);
+
+    let messageText = `📰 <b>TODAY'S TRENDING TOPICS:</b>\n\n`;
+    const buttons: any[] = [];
+
+    topArticles.forEach((art, idx) => {
+      const num = idx + 1;
+      const pubDateFormatted = art.pubDate ? new Date(art.pubDate).toLocaleString() : 'N/A';
+      messageText += `${num}️⃣ <b>${escapeHtml(art.title)}</b>\n`;
+      messageText += `   • <i>Source:</i> ${escapeHtml(art.source)}\n`;
+      messageText += `   • <i>Published:</i> ${escapeHtml(pubDateFormatted)}\n\n`;
+
+      buttons.push(Markup.button.callback(`${num}`, `select_article:${idx}`));
+    });
+
+    messageText += `👉 <i>Click a button below to generate a draft post, or type /generate followed by your own topic (e.g. <code>/generate React 19 features</code>) to write a custom post!</i>`;
+
+    // Arrange buttons in rows of 3
+    const keyboardRows: any[][] = [];
+    for (let i = 0; i < buttons.length; i += 3) {
+      keyboardRows.push(buttons.slice(i, i + 3));
+    }
+
+    await this.bot.telegram.sendMessage(chatId, messageText, {
+      parse_mode: 'HTML',
+      ...Markup.inlineKeyboard(keyboardRows)
+    });
+  }
+
+  /**
+   * Generate draft post based on a specific RSS article.
+   */
+  private async generateDraftFromArticle(chatId: string, article: Article): Promise<void> {
+    const contentContext = `Article Source: ${article.source}
+Title: ${article.title}
+Link: ${article.link}
+Summary: ${article.contentSnippet || 'N/A'}`;
+
     if (this.bot) {
       await this.bot.telegram.sendMessage(chatId, '🤖 Synthesizing LinkedIn post and visual concept...');
     }
-    const draft = await this.synthesizer.generateDraft(formattedNews);
+    const draft = await this.synthesizer.generateDraft(contentContext);
 
-    // 3. Generate visual using FLUX
-    if (this.bot) {
-      await this.bot.telegram.sendMessage(chatId, '🎨 Generating image using FLUX.1-schnell...');
+    let imageBase64 = '';
+    if (CONFIG.ENABLE_IMAGE_GENERATION) {
+      if (this.bot) {
+        await this.bot.telegram.sendMessage(chatId, '🎨 Generating image using FLUX.1-schnell...');
+      }
+      try {
+        imageBase64 = await this.artDirector.generateImage(draft.imagePrompt);
+      } catch (imgErr) {
+        console.error('[Telegram Bot] Image generation failed:', imgErr);
+      }
     }
-    const imageBase64 = await this.artDirector.generateImage(draft.imagePrompt);
 
-    // 4. Store in database
-    const session = await createSession(chatId, draft.postText, draft.imagePrompt, imageBase64);
+    const session = await createSession(
+      chatId,
+      draft.postText,
+      draft.imagePrompt,
+      imageBase64,
+      article.source,
+      article.link,
+      article.pubDate
+    );
 
-    // 5. Send to user
     await this.sendDraftToUser(chatId, session);
   }
 
   /**
-   * Helper to send draft text, image, and inline buttons to user.
+   * Generate draft post based on a custom user topic.
+   */
+  private async generateCustomDraft(chatId: string, customTopic: string): Promise<void> {
+    const customContext = `The user requested a custom topic: "${customTopic}". Write a high-impact LinkedIn post covering this exact topic.`;
+    
+    if (this.bot) {
+      await this.bot.telegram.sendMessage(chatId, '🤖 Synthesizing LinkedIn post and visual concept...');
+    }
+    const draft = await this.synthesizer.generateDraft(customContext);
+
+    let imageBase64 = '';
+    if (CONFIG.ENABLE_IMAGE_GENERATION) {
+      if (this.bot) {
+        await this.bot.telegram.sendMessage(chatId, '🎨 Generating image using FLUX.1-schnell...');
+      }
+      try {
+        imageBase64 = await this.artDirector.generateImage(draft.imagePrompt);
+      } catch (imgErr) {
+        console.error('[Telegram Bot] Image generation failed:', imgErr);
+      }
+    }
+
+    const session = await createSession(
+      chatId,
+      draft.postText,
+      draft.imagePrompt,
+      imageBase64,
+      'User Custom Topic',
+      customTopic,
+      new Date().toUTCString()
+    );
+
+    await this.sendDraftToUser(chatId, session);
+  }
+
+  /**
+   * Helper to send draft text, metadata, image, and inline buttons to user.
    */
   private async sendDraftToUser(chatId: string, session: Session): Promise<void> {
     if (!this.bot) return;
 
     try {
-      // 1. Send the image first
-      const imageBuffer = Buffer.from(session.currentImageBase64, 'base64');
-      await this.bot.telegram.sendPhoto(chatId, { source: imageBuffer });
+      const showImage = CONFIG.ENABLE_IMAGE_GENERATION && session.currentImageBase64 && session.currentImageBase64.trim() !== '';
 
-      // 2. Send the text separately to avoid caption length limitations (1024 chars max for caption)
-      const captionText = 
-        `📝 <b>DRAFT LINKEDIN POST:</b>\n\n` +
-        `${escapeHtml(session.currentText)}\n\n` +
-        `🎨 <b>IMAGE PROMPT:</b>\n` +
-        `<i>"${escapeHtml(session.currentImagePrompt)}"</i>`;
+      if (showImage) {
+        const imageBuffer = Buffer.from(session.currentImageBase64, 'base64');
+        await this.bot.telegram.sendPhoto(chatId, { source: imageBuffer });
+      }
 
-      // Create inline buttons
+      // Build message text with metadata header
+      let captionText = `📝 <b>DRAFT LINKEDIN POST:</b>\n\n${escapeHtml(session.currentText)}`;
+      
+      // Append Source Info
+      captionText += `\n\n📰 <b>SOURCE INFO:</b>\n`;
+      if (session.sourceName === 'User Custom Topic') {
+        captionText += `• <i>Source:</i> User Custom Topic\n`;
+        captionText += `• <i>Topic:</i> "${escapeHtml(session.sourceUrl || '')}"\n`;
+      } else {
+        captionText += `• <i>Source:</i> ${escapeHtml(session.sourceName || 'Unknown RSS Feed')}\n`;
+        if (session.sourceUrl) {
+          captionText += `• <i>Original Article:</i> <a href="${escapeHtml(session.sourceUrl)}">Link</a>\n`;
+        }
+      }
+
+      if (session.sourcePubDate) {
+        const dateFormatted = new Date(session.sourcePubDate).toLocaleString();
+        captionText += `• <i>Published:</i> ${escapeHtml(dateFormatted)}\n`;
+      }
+      
+      captionText += `• <i>Draft Created:</i> ${escapeHtml(session.createdAt.toLocaleString())}`;
+
+      if (showImage) {
+        captionText += `\n\n🎨 <b>IMAGE PROMPT:</b>\n<i>"${escapeHtml(session.currentImagePrompt)}"</i>`;
+      }
+
+      const buttons = [
+        Markup.button.callback('✅ Approve & Post', `approve:${session.id}`)
+      ];
+      if (showImage) {
+        buttons.push(Markup.button.callback('🔄 Regen Image', `regen_image:${session.id}`));
+      }
+
       const keyboard = Markup.inlineKeyboard([
-        [
-          Markup.button.callback('✅ Approve & Post', `approve:${session.id}`),
-          Markup.button.callback('🔄 Regen Image', `regen_image:${session.id}`)
-        ],
+        buttons,
         [
           Markup.button.callback('❌ Cancel Draft', `cancel:${session.id}`)
         ]
@@ -371,14 +541,14 @@ export class TelegramBotService {
 
       await this.bot.telegram.sendMessage(chatId, captionText, {
         parse_mode: 'HTML',
-        ...keyboard
+        ...keyboard,
+        link_preview_options: { is_disabled: true }
       });
     } catch (error) {
       console.error('[Telegram Bot] Failed to send draft to user:', error);
-      // Fallback: send text only in case image formatting failed
       await this.bot.telegram.sendMessage(
         chatId, 
-        `⚠️ Failed to send image. Here is the draft post text:\n\n${session.currentText}`,
+        `⚠️ Failed to format draft preview. Here is the draft post text:\n\n${session.currentText}`,
         Markup.inlineKeyboard([
           Markup.button.callback('✅ Approve & Post', `approve:${session.id}`),
           Markup.button.callback('❌ Cancel Draft', `cancel:${session.id}`)
