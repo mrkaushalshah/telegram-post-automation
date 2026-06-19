@@ -5,3 +5,5 @@ package-lock.json
 temp
 .planning
 LINKEDIN_POST_SPEC.md
+.agents
+skills-lock.json

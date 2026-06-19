@@ -172,3 +172,14 @@ export async function closeSession(chatId: string): Promise<void> {
     await collection.updateMany({ chatId: chatStr, status: 'pending' }, { $set: { status: 'posted' } });
   }
 }
+
+export async function getSessions(): Promise<Session[]> {
+  if (isFallbackMode || !collection) {
+    const sessions = readFallback();
+    return sessions.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  } else {
+    const sessions = await collection.find({}).sort({ createdAt: -1 }).toArray();
+    return sessions as unknown as Session[];
+  }
+}
+

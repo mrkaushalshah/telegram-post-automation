@@ -7,6 +7,8 @@
   "scripts": {
     "start": "tsx src/index.ts",
     "build": "tsc",
+    "build:frontend": "npm run build --prefix frontend",
+    "build:all": "tsc && npm run build --prefix frontend",
     "serve": "node dist/index.js",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
@@ -19,6 +21,7 @@
     "@types/node-cron": "^3.0.11",
     "axios": "^1.18.0",
     "dotenv": "^17.4.2",
+    "express": "^5.2.1",
     "https-proxy-agent": "^9.1.0",
     "mongodb": "^7.3.0",
     "node-cron": "^4.2.1",
@@ -26,5 +29,8 @@
     "telegraf": "^4.16.3",
     "tsx": "^4.22.4",
     "typescript": "^6.0.3"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6"
   }
 }

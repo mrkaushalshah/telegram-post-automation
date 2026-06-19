@@ -1,0 +1,11 @@
+/* Global styles and Tailwind CSS directives */
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+body {
+  background-color: #fcfcfc;
+  color: #1e1e24;
+  margin: 0;
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+}

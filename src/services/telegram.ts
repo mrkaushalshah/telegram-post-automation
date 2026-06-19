@@ -75,8 +75,10 @@ export class TelegramBotService {
     // Start bot
     try {
       console.log('[Telegram Bot] Starting Telegram bot polling...');
-      this.bot.launch();
-      console.log('[Telegram Bot] Bot is running.');
+      this.bot.launch().catch(error => {
+        console.error('[Telegram Bot] Asynchronous launch failed (Telegram API is likely blocked or unreachable):', error.message);
+      });
+      console.log('[Telegram Bot] Bot polling request initiated.');
       
       // Enable graceful stop
       process.once('SIGINT', () => this.bot?.stop('SIGINT'));

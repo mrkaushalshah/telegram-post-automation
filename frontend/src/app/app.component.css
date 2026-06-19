@@ -1,0 +1,41 @@
+/* Custom styles for DraftRoom Workspace */
+
+/* Custom elegant scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #faf9f6;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #e5e2db;
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #8c887e;
+}
+
+/* Character count indicator transition */
+.font-mono {
+  transition: color 0.3s ease-in-out;
+}
+
+/* Image loading card shimmer */
+@keyframes shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.shimmer-loader {
+  background: linear-gradient(90deg, #faf9f6 25%, #e5e2db 50%, #faf9f6 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.5s infinite;
+}
