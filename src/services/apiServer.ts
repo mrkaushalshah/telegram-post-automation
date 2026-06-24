@@ -11,8 +11,13 @@ import {
   getSession,
   updateSession,
   closeSession,
-  getSessions
+  getSessions,
+  getQueue,
+  addToQueue,
+  removeFromQueue,
+  updateQueueItem
 } from '../db.js';
+import { QueueRunner } from './queueRunner.js';
 
 export function startApiServer() {
   const app = express();
@@ -36,6 +41,7 @@ export function startApiServer() {
   const synthesizer = new SynthesizerAgent();
   const artDirector = new ArtDirectorAgent();
   const linkedin = new LinkedInService();
+  const queueRunner = new QueueRunner();
   const WEB_USER_CHAT_ID = 'web-user';
 
   // 1. Scout trending articles
@@ -256,6 +262,73 @@ Summary: ${art.contentSnippet || 'N/A'}`;
     try {
       const list = await getSessions();
       res.json({ success: true, sessions: list });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // 9. Get queue items
+  app.get('/api/queue', async (req, res) => {
+    try {
+      const queue = await getQueue();
+      res.json({ success: true, queue });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // 10. Add item to queue
+  app.post('/api/queue', async (req, res) => {
+    try {
+      const { topic, sourceName, sourceUrl } = req.body;
+      if (!topic) {
+        return res.status(400).json({ success: false, error: 'Topic is required' });
+      }
+      const item = await addToQueue(topic, sourceName, sourceUrl);
+      res.json({ success: true, item });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // 11. Delete item from queue
+  app.delete('/api/queue/:id', async (req, res) => {
+    try {
+      const { id } = req.params;
+      await removeFromQueue(id);
+      res.json({ success: true });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // 12. Reorder queue
+  app.post('/api/queue/reorder', async (req, res) => {
+    try {
+      const { ids } = req.body;
+      if (!Array.isArray(ids)) {
+        return res.status(400).json({ success: false, error: 'Must provide an array of IDs' });
+      }
+      const now = Date.now();
+      for (let i = 0; i < ids.length; i++) {
+        await updateQueueItem(ids[i], {
+          createdAt: new Date(now + i * 10000)
+        });
+      }
+      res.json({ success: true });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // 13. Process next queue item immediately
+  app.post('/api/queue/process', async (req, res) => {
+    try {
+      console.log('[API] Triggering immediate processing of next queue item...');
+      queueRunner.processNextQueueItem().catch(err => {
+        console.error('[API Queue Trigger] Error running next queue item:', err);
+      });
+      res.json({ success: true, message: 'Processing started' });
     } catch (err: any) {
       res.status(500).json({ success: false, error: err.message });
     }

@@ -142,6 +142,17 @@ POST RULES:
 10. Total post length: 1,200–1,600 characters. Hard cap at 1,900.
 11. Forbidden words/phrases: "game changer", "landscape", "leverage", "empower", "synergy", "navigate", "holistic", "In today's fast-paced world", "it's important to note", "delve into".
 
+CRITICAL HOOK RULE:
+- Line 1 (Hook) must NEVER be a question.
+- Line 2 (Pull) must NEVER be a question.
+- Questions are ONLY allowed as the final closing line (CTA).
+- The hook must be a declarative or contrarian statement that withholds the "why" or "how".
+
+DO NOT:
+- Open with a question on Line 1 or Line 2 — questions kill hook momentum.
+- Use two questions anywhere except the final closing CTA.
+- Summarize the story in the hook — the hook creates tension, not information.
+
 POST STRUCTURE TEMPLATE:
 <post>
 [LINE 1 - HOOK: Under 10 words, creates tension, no emoji, no full stop]
@@ -217,7 +228,7 @@ Select the most compelling story or theme from the news and write the post and i
       // Return a standard fallback draft so the pipeline does not completely halt
       return {
         postText: `Nobody's talking about what the Anthropic ban actually signals.\n\nAnd it has nothing to do with jailbreaks.\n\nThe US government blocked certain Anthropic models — but the real story is buried in the reasoning.\n\nThis wasn't about one vulnerability. It's about governments realizing they have no framework for evaluating AI risk at speed.\n\nSo they defaulted to the bluntest tool available: a ban.\n\nHere's what that means for anyone building with or on top of AI right now:\n\n1. Regulatory risk is now a product risk. If your stack depends on a third-party model, you need a contingency plan.\n2. "Safe" AI will be defined by governments, not researchers — and those definitions will lag by years.\n3. The companies that survive this decade won't be the most innovative. They'll be the most compliant.\n\nThe scary part? This is just the first one.\n\nWill this change how you choose which AI providers you build on? 👇`,
-        imagePrompt: `SUBJECT: A government seal partially covering a glowing neural network diagram, one hand pulling a plug from a circuit board\nSTYLE: Clean editorial illustration, flat depth-of-field, conceptual magazine cover aesthetic\nMOOD: tense\nTECHNICAL: High detail, crisp lines, 1:1 square aspect ratio optimized for LinkedIn feed, no text overlays, no logos, no UI mockups\nAVOID: Generic cityscapes, neon cyberpunk, Times Square aesthetic, stock-photo clichés, blurry backgrounds, lens flares`,
+        imagePrompt: `SUBJECT: A government seal partially covering a glowing neural network diagram, one hand pulling a plug from a circuit board\nSTYLE: Clean editorial illustration, flat depth-of-field, conceptual magazine cover aesthetic\nMOOD: tense\nTECHNICAL: High detail, crisp lines, 1:1 square aspect ratio optimized for LinkedIn feed, no text overlays, no logos, no brand marks, no app UI, no text in image, no UI mockups\nAVOID: Generic cityscapes, neon cyberpunk, Times Square aesthetic, stock-photo clichés, blurry backgrounds, lens flares, app logos, brand logos, company wordmarks, or recognizable brand icons of any kind, phone screens showing any identifiable app UI or logo, named brand colors used in a way that implies a specific company (e.g. Telegram blue + paper plane), any text rendered in the image`,
         hookType: 'B',
         ctaType: 'opinion'
       };

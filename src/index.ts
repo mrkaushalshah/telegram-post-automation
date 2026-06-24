@@ -2,6 +2,8 @@ import { startApiServer } from './services/apiServer.js';
 import { CONFIG, validateConfig } from './config.js';
 import { connectDb } from './db.js';
 import { TelegramBotService } from './services/telegram.js';
+import cron from 'node-cron';
+import { QueueRunner } from './services/queueRunner.js';
 
 async function main() {
   console.log('==================================================');
@@ -24,6 +26,18 @@ async function main() {
   } else {
     console.log('[Cron] No TELEGRAM_CHAT_ID configured in .env. Cron job will start automatically when you send /start to the bot.');
   }
+
+  // 4b. Start the automated Queue Runner cron job
+  const queueRunner = new QueueRunner();
+  console.log(`[Queue Cron] Scheduling automated queue publishing: "${CONFIG.CRON_SCHEDULE}"`);
+  cron.schedule(CONFIG.CRON_SCHEDULE, async () => {
+    console.log('[Queue Cron] Triggering automated queue runner post generation and publication...');
+    try {
+      await queueRunner.processNextQueueItem();
+    } catch (err) {
+      console.error('[Queue Cron] Error running scheduled queue item:', err);
+    }
+  });
 
   // 5. Start the Express API and Static File Server
   startApiServer();

@@ -27,6 +27,18 @@ export interface Session {
   ctaType?: string;
 }
 
+export interface QueueItem {
+  id: string;
+  topic: string;
+  sourceName?: string;
+  sourceUrl?: string;
+  status: 'queued' | 'processing' | 'published' | 'failed';
+  createdAt: string;
+  publishedAt?: string;
+  postUrl?: string;
+  errorMessage?: string;
+}
+
 @Component({
   selector: 'app-root',
   standalone: true,
@@ -44,6 +56,7 @@ export class AppComponent implements OnInit {
   sessionsHistory: Session[] = [];
   customTopic = '';
   critiqueText = '';
+  queue: QueueItem[] = [];
 
   // Loading flags
   isLoadingScout = false;
@@ -51,6 +64,7 @@ export class AppComponent implements OnInit {
   isLoadingRefine = false;
   isLoadingRegenImage = false;
   isLoadingPublish = false;
+  isLoadingQueue = false;
 
   // Alerts
   successMessage = '';
@@ -68,6 +82,7 @@ export class AppComponent implements OnInit {
     this.checkActiveSession();
     this.loadHistory();
     this.scoutTrendingNews();
+    this.loadQueue();
   }
 
   // Clear messages
@@ -314,5 +329,192 @@ export class AppComponent implements OnInit {
       return lines.slice(2).join('\n');
     }
     return this.activeSession.currentText.slice(140);
+  }
+
+  // 10. Load queue items
+  loadQueue() {
+    this.isLoadingQueue = true;
+    this.http.get<{ success: boolean; queue: QueueItem[] }>(`${this.apiBaseUrl}/queue`).subscribe({
+      next: (res) => {
+        if (res.success) {
+          this.queue = res.queue;
+        }
+        this.isLoadingQueue = false;
+      },
+      error: (err) => {
+        console.error('Queue load failed:', err);
+        this.isLoadingQueue = false;
+      }
+    });
+  }
+
+  // 11. Add custom topic to queue
+  addTopicToQueue(topicText: string) {
+    const text = topicText.trim();
+    if (!text) return;
+    this.isLoadingQueue = true;
+    this.clearAlerts();
+    this.http.post<{ success: boolean; item: QueueItem }>(`${this.apiBaseUrl}/queue`, { topic: text }).subscribe({
+      next: (res) => {
+        if (res.success) {
+          this.successMessage = 'Topic successfully added to queue!';
+          this.customTopic = ''; // Clear custom topic field
+          this.loadQueue();
+        } else {
+          this.errorMessage = 'Failed to add topic to queue.';
+        }
+        this.isLoadingQueue = false;
+      },
+      error: (err) => {
+        console.error(err);
+        this.errorMessage = 'Error occurred adding topic to queue.';
+        this.isLoadingQueue = false;
+      }
+    });
+  }
+
+  // 12. Add scouted article to queue
+  addArticleToQueue(article: Article) {
+    this.isLoadingQueue = true;
+    this.clearAlerts();
+    const payload = {
+      topic: article.title,
+      sourceName: article.source,
+      sourceUrl: article.link
+    };
+    this.http.post<{ success: boolean; item: QueueItem }>(`${this.apiBaseUrl}/queue`, payload).subscribe({
+      next: (res) => {
+        if (res.success) {
+          this.successMessage = 'Article topic successfully added to queue!';
+          this.loadQueue();
+        } else {
+          this.errorMessage = 'Failed to add article topic to queue.';
+        }
+        this.isLoadingQueue = false;
+      },
+      error: (err) => {
+        console.error(err);
+        this.errorMessage = 'Error occurred adding article to queue.';
+        this.isLoadingQueue = false;
+      }
+    });
+  }
+
+  // 13. Delete item from queue
+  deleteFromQueue(itemId: string) {
+    if (!confirm('Are you sure you want to remove this topic from the queue?')) return;
+    this.isLoadingQueue = true;
+    this.clearAlerts();
+    this.http.delete<{ success: boolean }>(`${this.apiBaseUrl}/queue/${itemId}`).subscribe({
+      next: (res) => {
+        if (res.success) {
+          this.successMessage = 'Item removed from queue.';
+          this.loadQueue();
+        } else {
+          this.errorMessage = 'Failed to remove queue item.';
+        }
+        this.isLoadingQueue = false;
+      },
+      error: (err) => {
+        console.error(err);
+        this.errorMessage = 'Error occurred removing queue item.';
+        this.isLoadingQueue = false;
+      }
+    });
+  }
+
+  // 14. Move queue item up
+  moveQueueItemUp(index: number) {
+    if (index <= 0 || index >= this.queue.length) return;
+    this.isLoadingQueue = true;
+    
+    // Swap elements in state
+    const temp = this.queue[index]!;
+    this.queue[index] = this.queue[index - 1]!;
+    this.queue[index - 1] = temp;
+
+    // Send updated order of IDs to server
+    const ids = this.queue.map(item => item.id);
+    this.http.post<{ success: boolean }>(`${this.apiBaseUrl}/queue/reorder`, { ids }).subscribe({
+      next: (res) => {
+        if (res.success) {
+          this.loadQueue();
+        } else {
+          this.errorMessage = 'Failed to reorder queue.';
+          this.isLoadingQueue = false;
+        }
+      },
+      error: (err) => {
+        console.error(err);
+        this.errorMessage = 'Error occurred reordering queue.';
+        this.isLoadingQueue = false;
+      }
+    });
+  }
+
+  // 15. Move queue item down
+  moveQueueItemDown(index: number) {
+    if (index < 0 || index >= this.queue.length - 1) return;
+    this.isLoadingQueue = true;
+
+    // Swap elements in state
+    const temp = this.queue[index]!;
+    this.queue[index] = this.queue[index + 1]!;
+    this.queue[index + 1] = temp;
+
+    // Send updated order of IDs to server
+    const ids = this.queue.map(item => item.id);
+    this.http.post<{ success: boolean }>(`${this.apiBaseUrl}/queue/reorder`, { ids }).subscribe({
+      next: (res) => {
+        if (res.success) {
+          this.loadQueue();
+        } else {
+          this.errorMessage = 'Failed to reorder queue.';
+          this.isLoadingQueue = false;
+        }
+      },
+      error: (err) => {
+        console.error(err);
+        this.errorMessage = 'Error occurred reordering queue.';
+        this.isLoadingQueue = false;
+      }
+    });
+  }
+
+  // 16. Trigger next queue item immediately
+  processNextQueueItem() {
+    const pending = this.queue.filter(item => item.status === 'queued');
+    if (pending.length === 0) {
+      alert('The queue does not have any pending topics!');
+      return;
+    }
+    this.isLoadingQueue = true;
+    this.clearAlerts();
+    this.http.post<{ success: boolean; message: string }>(`${this.apiBaseUrl}/queue/process`, {}).subscribe({
+      next: (res) => {
+        if (res.success) {
+          this.successMessage = 'Queue execution triggered in the background. It will publish to LinkedIn in 1-2 minutes.';
+          
+          // Poll for updates in the queue list periodically for the next 60 seconds
+          let count = 0;
+          const interval = setInterval(() => {
+            this.loadQueue();
+            this.loadHistory();
+            count++;
+            if (count > 6) {
+              clearInterval(interval);
+            }
+          }, 10000);
+        } else {
+          this.errorMessage = 'Failed to trigger queue processing.';
+        }
+        this.isLoadingQueue = false;
+      },
+      error: (err) => {
+        console.error(err);
+        this.errorMessage = 'Error occurred triggering queue processing.';
+        this.isLoadingQueue = false;
+      }
+    });
   }
 }

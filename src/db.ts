@@ -19,11 +19,25 @@ export interface Session {
   ctaType?: string | undefined;
 }
 
+export interface QueueItem {
+  id: string;
+  topic: string;
+  sourceName?: string;
+  sourceUrl?: string;
+  status: 'queued' | 'processing' | 'published' | 'failed';
+  createdAt: Date;
+  publishedAt?: Date;
+  postUrl?: string;
+  errorMessage?: string;
+}
+
 let client: MongoClient | null = null;
 let db: Db | null = null;
 let collection: Collection<any> | null = null;
+let collectionQueue: Collection<any> | null = null;
 let isFallbackMode = false;
 const fallbackFilePath = path.join(CONFIG.TEMP_DIR, 'db.json');
+const queueFallbackFilePath = path.join(CONFIG.TEMP_DIR, 'queue.json');
 
 // Ensure temp directory exists
 if (!fs.existsSync(CONFIG.TEMP_DIR)) {
@@ -37,6 +51,7 @@ export async function connectDb(): Promise<void> {
     await client.connect();
     db = client.db();
     collection = db.collection('draft_sessions');
+    collectionQueue = db.collection('topic_queue');
     console.log('[DB] MongoDB connected successfully.');
   } catch (error) {
     console.warn('[DB] Could not connect to MongoDB. Error:', (error as Error).message);
@@ -44,6 +59,9 @@ export async function connectDb(): Promise<void> {
     isFallbackMode = true;
     if (!fs.existsSync(fallbackFilePath)) {
       fs.writeFileSync(fallbackFilePath, JSON.stringify([]));
+    }
+    if (!fs.existsSync(queueFallbackFilePath)) {
+      fs.writeFileSync(queueFallbackFilePath, JSON.stringify([]));
     }
   }
 }
@@ -180,6 +198,98 @@ export async function getSessions(): Promise<Session[]> {
   } else {
     const sessions = await collection.find({}).sort({ createdAt: -1 }).toArray();
     return sessions as unknown as Session[];
+  }
+}
+
+// Helper to read fallback queue
+function readQueueFallback(): QueueItem[] {
+  try {
+    if (!fs.existsSync(queueFallbackFilePath)) {
+      fs.writeFileSync(queueFallbackFilePath, JSON.stringify([]));
+      return [];
+    }
+    const data = fs.readFileSync(queueFallbackFilePath, 'utf8');
+    return JSON.parse(data);
+  } catch (e) {
+    console.error('[DB Queue Fallback] Error reading JSON queue file:', e);
+    return [];
+  }
+}
+
+// Helper to write fallback queue
+function writeQueueFallback(queue: QueueItem[]): void {
+  try {
+    fs.writeFileSync(queueFallbackFilePath, JSON.stringify(queue, null, 2));
+  } catch (e) {
+    console.error('[DB Queue Fallback] Error writing JSON queue file:', e);
+  }
+}
+
+export async function getQueue(): Promise<QueueItem[]> {
+  if (isFallbackMode || !collectionQueue) {
+    const queue = readQueueFallback();
+    return queue.sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+  } else {
+    const queue = await collectionQueue.find({}).sort({ createdAt: 1 }).toArray();
+    return queue as unknown as QueueItem[];
+  }
+}
+
+export async function addToQueue(topic: string, sourceName?: string, sourceUrl?: string): Promise<QueueItem> {
+  const newItem: QueueItem = {
+    id: generateId(),
+    topic,
+    status: 'queued',
+    createdAt: new Date()
+  };
+  if (sourceName) newItem.sourceName = sourceName;
+  if (sourceUrl) newItem.sourceUrl = sourceUrl;
+
+  if (isFallbackMode || !collectionQueue) {
+    const queue = readQueueFallback();
+    queue.push(newItem);
+    writeQueueFallback(queue);
+  } else {
+    await collectionQueue.insertOne({ ...newItem });
+  }
+  console.log(`[DB] Added to queue: ${newItem.id} - ${topic.slice(0, 40)}`);
+  return newItem;
+}
+
+export async function removeFromQueue(itemId: string): Promise<void> {
+  if (isFallbackMode || !collectionQueue) {
+    const queue = readQueueFallback();
+    const updated = queue.filter(item => item.id !== itemId);
+    writeQueueFallback(updated);
+  } else {
+    await collectionQueue.deleteOne({ id: itemId });
+  }
+  console.log(`[DB] Removed from queue: ${itemId}`);
+}
+
+export async function updateQueueItem(itemId: string, updates: Partial<QueueItem>): Promise<void> {
+  if (isFallbackMode || !collectionQueue) {
+    const queue = readQueueFallback();
+    const index = queue.findIndex(item => item.id === itemId);
+    if (index !== -1) {
+      queue[index] = { ...queue[index]!, ...updates } as QueueItem;
+      writeQueueFallback(queue);
+    }
+  } else {
+    await collectionQueue.updateOne({ id: itemId }, { $set: updates });
+  }
+  console.log(`[DB] Updated queue item: ${itemId}`);
+}
+
+export async function getNextQueuedItem(): Promise<QueueItem | null> {
+  if (isFallbackMode || !collectionQueue) {
+    const queue = readQueueFallback();
+    const queuedItems = queue.filter(item => item.status === 'queued')
+                             .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+    return queuedItems[0] || null;
+  } else {
+    const item = await collectionQueue.findOne({ status: 'queued' }, { sort: { createdAt: 1 } });
+    return item ? (item as unknown as QueueItem) : null;
   }
 }
 

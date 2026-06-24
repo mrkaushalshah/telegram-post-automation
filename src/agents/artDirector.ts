@@ -92,8 +92,8 @@ Structure the image prompt in this exact format (no markdown, no quotes):
 SUBJECT: [What is literally depicted — specific, not abstract. Use neutral, concrete visual metaphors.]
 STYLE: Clean editorial illustration, flat depth-of-field, conceptual magazine cover aesthetic
 MOOD: [Pick one: tense / uncertain / optimistic / critical / investigative] — expressed through cool/warm color temperature
-TECHNICAL: High detail, crisp lines, 1:1 square aspect ratio optimized for LinkedIn feed, no text overlays, no logos, no UI mockups
-AVOID: Generic cityscapes, neon cyberpunk, Times Square aesthetic, stock-photo clichés, blurry backgrounds, lens flares
+TECHNICAL: High detail, crisp lines, 1:1 square aspect ratio optimized for LinkedIn feed, no text overlays, no logos, no brand marks, no app UI, no text in image, no UI mockups
+AVOID: Generic cityscapes, neon cyberpunk, Times Square aesthetic, stock-photo clichés, blurry backgrounds, lens flares, app logos, brand logos, company wordmarks, or recognizable brand icons of any kind, phone screens showing any identifiable app UI or logo, named brand colors used in a way that implies a specific company (e.g. Telegram blue + paper plane), any text rendered in the image
 
 Story summary: ${storySummary}
 Post hook: ${postHook}`;
@@ -110,8 +110,8 @@ Post hook: ${postHook}`;
       return `SUBJECT: Clean editorial illustration representing: ${storySummary}. Conceptual magazine cover aesthetic.
 STYLE: Clean editorial illustration, flat depth-of-field, conceptual magazine cover aesthetic
 MOOD: tense
-TECHNICAL: High detail, crisp lines, 1:1 square aspect ratio optimized for LinkedIn feed, no text overlays, no logos, no UI mockups
-AVOID: Generic cityscapes, neon cyberpunk, Times Square aesthetic, stock-photo clichés, blurry backgrounds, lens flares`;
+TECHNICAL: High detail, crisp lines, 1:1 square aspect ratio optimized for LinkedIn feed, no text overlays, no logos, no brand marks, no app UI, no text in image, no UI mockups
+AVOID: Generic cityscapes, neon cyberpunk, Times Square aesthetic, stock-photo clichés, blurry backgrounds, lens flares, app logos, brand logos, company wordmarks, or recognizable brand icons of any kind, phone screens showing any identifiable app UI or logo, named brand colors used in a way that implies a specific company (e.g. Telegram blue + paper plane), any text rendered in the image`;
     }
   }
 

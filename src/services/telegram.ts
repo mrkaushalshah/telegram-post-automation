@@ -599,6 +599,26 @@ Summary: ${article.contentSnippet || 'N/A'}`;
         captionText += `\n\n🎨 <b>IMAGE PROMPT:</b>\n<i>"${escapeHtml(session.currentImagePrompt)}"</i>`;
       }
 
+      // Pre-publish check checklist
+      const lines = session.currentText.split('\n').map(l => l.trim()).filter(l => l.length > 0);
+      const hookLine1 = lines[0] || '';
+      const hookLine2 = lines[1] || '';
+      const isHook1Question = hookLine1.endsWith('?') ? 'YES' : 'NO';
+      const isHook2Question = hookLine2.endsWith('?') ? 'YES' : 'NO';
+      const hook1WordCount = hookLine1.split(/\s+/).filter(w => w.length > 0).length;
+      
+      const brandKeywords = ['telegram', 'linkedin', 'facebook', 'twitter', 'apple', 'google', 'microsoft', 'amazon', 'meta', 'tiktok', 'instagram', 'whatsapp', 'slack', 'discord', 'x.com', 'openai', 'anthropic'];
+      const imagePromptLower = session.currentImagePrompt.toLowerCase();
+      const detectedBrands = brandKeywords.filter(brand => imagePromptLower.includes(brand));
+      const logosDetected = detectedBrands.length > 0 ? `YES (${detectedBrands.join(', ')})` : 'NO';
+      const charCount = session.currentText.length;
+
+      captionText += `\n\n⚠️ <b>Pre-publish check:</b>\n`;
+      captionText += `• Hook line 1: ${hook1WordCount} words — is it a question? <b>${isHook1Question}</b>\n`;
+      captionText += `• Hook line 2: is it a question? <b>${isHook2Question}</b>\n`;
+      captionText += `• Image: logos detected? <b>${logosDetected}</b>\n`;
+      captionText += `• Character count: <b>${charCount}</b> / 1900 max`;
+
       const buttons = [
         Markup.button.callback('✅ Approve & Post', `approve:${session.id}`)
       ];
